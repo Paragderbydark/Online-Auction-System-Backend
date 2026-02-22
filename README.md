@@ -64,23 +64,53 @@ To run this project, you will need to have the following installed:
 *   **MySQL** (or another relational database)
 
 ### 1. Database Setup
-Before running the services, you need to create a separate database for each service that requires one (`user-service`, `product-service`, `bidding-service`, `payment-service`, `review-service`). Update the database connection properties in the `application.properties` file for each service.
+**Important:** The current configuration in the `application.properties` of each service points to a single shared database named `onepiece`. This is an anti-pattern in a microservices architecture and is intended for initial setup convenience only. For a production-ready environment, it is crucial to follow the **database-per-service** pattern, where each microservice has its own dedicated database. This ensures loose coupling, independent scaling, and data isolation.
 
-Example for `user-service`:
+**Recommended Database Configuration:**
+
+Before running the services, create a separate database for each service that requires one. Here is a recommended naming convention and the updated properties for each service:
+
+*   **user-service:** `user_db`
+*   **product-service:** `product_db`
+*   **bidding-service:** `bidding_db`
+*   **payment-service:** `payment_db`
+*   **review-service:** `review_db`
+
+Update the `application.properties` file for each service accordingly.
+
+**Example for `user-service` (`user_db`):**
 ```properties
-spring.datasource.url=jdbc:mysql://localhost:3306/user_db
+spring.datasource.url=jdbc:mysql://localhost:3306/user_db?createDatabaseIfNotExist=true
 spring.datasource.username=your-username
 spring.datasource.password=your-password
+spring.jpa.hibernate.ddl-auto=update
 ```
 
-### 2. Build all projects
+**Example for `product-service` (`product_db`):**
+```properties
+spring.datasource.url=jdbc:mysql://localhost:3306/product_db?createDatabaseIfNotExist=true
+spring.datasource.username=your-username
+spring.datasource.password=your-password
+spring.jpa.hibernate.ddl-auto=update
+```
+*(Apply similar changes for `bidding-service`, `payment-service`, and `review-service`)*
+
+### 2. Environment Variables
+Some services, like `user-service` and `product-service`, rely on environment variables for sensitive data like JWT secrets. Make sure to set these variables in your environment before running the application.
+
+**Example:**
+```bash
+export JWT_AUTH_KEY="gsqFgOqhOTREiwdzIY1ck2ABHDhdFddMrgFGV3UOd+o="
+```
+
+### 3. Build all projects
 Navigate to the root `MicroServices` directory and run the following Maven command to build all the services:
 
 ```bash
 mvn clean install
 ```
 
-### 3. Run the services
+### 4. Run the services
 You need to start each service individually. It is recommended to start them in the following order to ensure proper service registration:
 
 1.  **Eureka Server:**
@@ -135,6 +165,27 @@ The API Gateway consolidates these APIs, and you can explore the available endpo
 *   **MySQL:** As the relational database for the services.
 *   **Lombok:** To reduce boilerplate code for model classes.
 *   **Java 21:** The underlying programming language.
+
+## Developer Guide & Best Practices
+
+This section provides guidance for developers working on this project, highlighting important architectural considerations and potential edge cases.
+
+### Database Management
+As mentioned in the setup instructions, **always use a separate database for each microservice**. A shared database introduces tight coupling, making it difficult to update, scale, or maintain services independently. Using `spring.jpa.hibernate.ddl-auto=update` is convenient for development but should be used with caution in production. For production environments, it is recommended to use a database migration tool like Flyway or Liquibase to manage schema changes.
+
+### Security & API Keys
+The `user-service` and `product-service` use a JWT secret key for securing endpoints. This key is loaded from an environment variable (`JWT_AUTH_KEY`). **Do not hardcode secrets in your `application.properties` files.** Always use environment variables or a configuration server (like Spring Cloud Config) to manage sensitive information.
+
+### Inter-Service Communication
+This project uses Eureka for service discovery, allowing services to communicate with each other without hardcoded URLs. When adding new service-to-service communication:
+*   Use a `RestTemplate` or `WebClient` bean managed by Spring.
+*   Use the service name (e.g., `http://user-service/api/...`) in the URL, and let Eureka and the load balancer resolve the actual host and port.
+*   Consider implementing patterns like Circuit Breakers (e.g., with Resilience4j) for resilient inter-service calls, as seen in the `product-service`.
+
+### Edge Cases & Considerations
+*   **Service Failure:** If a critical service like `user-service` is down, other services that depend on it for authentication may fail. Implement proper fallback mechanisms and circuit breakers to handle such scenarios gracefully.
+*   **Data Consistency:** In a distributed system, maintaining data consistency across services can be challenging. For operations that span multiple services (e.g., a user placing a bid on a product), consider using patterns like the Saga pattern to ensure data integrity.
+*   **Logging:** The project is configured to write logs to local files (e.g., `logs/onepiece.log`). In a production environment, it is essential to aggregate logs from all services into a centralized logging platform (e.g., ELK stack, Splunk, or Grafana Loki) for effective monitoring and debugging.
 
 ## Contributing
 
